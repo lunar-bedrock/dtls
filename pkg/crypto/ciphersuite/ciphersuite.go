@@ -96,26 +96,26 @@ func (a *aead) encrypt(pkt *recordlayer.RecordLayer, raw []byte) ([]byte, error)
 
 	finalSize := len(raw) + 8 + a.tagLength
 	payload := raw[headerSize:]
-	var r []byte
+	var sealed []byte
 	if cap(raw) >= finalSize {
 		// Move the payload behind the explicit nonce, then seal it where it lies.
-		r = raw[:headerSize+8]
+		sealed = raw[:headerSize+8]
 		payload = raw[headerSize+8 : len(raw)+8]
 		copy(payload, raw[headerSize:])
 	} else {
-		r = make([]byte, headerSize+8, finalSize)
-		copy(r, raw[:headerSize])
+		sealed = make([]byte, headerSize+8, finalSize)
+		copy(sealed, raw[:headerSize])
 	}
-	copy(r[headerSize:], nonce[4:])
-	r = a.localAEAD.Seal(r, nonce, payload, additionalData)
+	copy(sealed[headerSize:], nonce[4:])
+	sealed = a.localAEAD.Seal(sealed, nonce, payload, additionalData)
 
 	// Update recordLayer size to include explicit nonce
-	binary.BigEndian.PutUint16(r[headerSize-2:], uint16(len(r)-headerSize)) //nolint:gosec //G115
+	binary.BigEndian.PutUint16(sealed[headerSize-2:], uint16(len(sealed)-headerSize)) //nolint:gosec //G115
 
 	// Return nonce buffer to pool
 	a.nonceBufferPool.Put(noncePtr)
 
-	return r, nil
+	return sealed, nil
 }
 
 // decrypt decrypts a DTLS RecordLayer message.
