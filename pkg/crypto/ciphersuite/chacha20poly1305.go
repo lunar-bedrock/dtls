@@ -51,8 +51,8 @@ func NewChaCha20Poly1305(localKey, localWriteIV, remoteKey, remoteWriteIV []byte
 
 // Encrypt encrypts a DTLS RecordLayer message.
 func (c *ChaCha20Poly1305) Encrypt(pkt *recordlayer.RecordLayer, raw []byte) ([]byte, error) {
-	payload := raw[pkt.Header.Size():]
-	raw = raw[:pkt.Header.Size()]
+	headerSize := pkt.Header.Size()
+	payload := raw[headerSize:]
 
 	var nonce [chachaNonceLength]byte
 	copy(nonce[:], c.localWriteIV)
@@ -73,14 +73,11 @@ func (c *ChaCha20Poly1305) Encrypt(pkt *recordlayer.RecordLayer, raw []byte) ([]
 	}
 
 	// NOTE: ChaCha20-Poly1305 does NOT include an explicit nonce
-	// in the record (unlike GCM which includes 8 bytes)
-	encrypted := c.localCipher.Seal(nil, nonce[:], payload, additionalData)
+	// in the record (unlike GCM which includes 8 bytes).
+	// Seal in place when raw has room for the tag.
+	result := c.localCipher.Seal(raw[:headerSize], nonce[:], payload, additionalData)
 
-	result := make([]byte, len(raw)+len(encrypted))
-	copy(result, raw)
-	copy(result[len(raw):], encrypted)
-
-	binary.BigEndian.PutUint16(result[pkt.Header.Size()-2:], uint16(len(encrypted))) //nolint:gosec
+	binary.BigEndian.PutUint16(result[headerSize-2:], uint16(len(result)-headerSize)) //nolint:gosec
 
 	return result, nil
 }
