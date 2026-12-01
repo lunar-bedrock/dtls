@@ -561,12 +561,13 @@ func (c *Conn) writePackets(ctx context.Context, pkts []*packet) error {
 
 	for _, compactedRawPacket := range compactedRawPackets {
 		if _, err = c.nextConn.WriteToContext(ctx, compactedRawPacket, rAddr); err != nil {
-			if errors.Is(err, context.Canceled) && c.isConnectionClosed() {
-				return ErrConnClosed
-			}
-			// A passed write deadline cancels with context.DeadlineExceeded as the cause.
+			// A passed write deadline cancels with context.DeadlineExceeded as the cause,
+			// and keeps reporting a timeout even if Close starts before the write returns.
 			if cause := context.Cause(ctx); errors.Is(err, context.Canceled) && cause != nil {
 				err = cause
+			}
+			if errors.Is(err, context.Canceled) && c.isConnectionClosed() {
+				return ErrConnClosed
 			}
 
 			return netError(err)

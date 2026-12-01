@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -162,6 +163,71 @@ func TestReadWriteDeadline(t *testing.T) {
 	assert.ErrorIs(t, err, ErrConnClosed)
 	_, err = ca.Read(make([]byte, 100))
 	assert.ErrorIs(t, err, io.EOF)
+}
+
+// stallConn blocks writes while stalled until release closes.
+type stallConn struct {
+	net.Conn
+	stalled      atomic.Bool
+	deadlineHit  chan struct{}
+	release      chan struct{}
+	deadlineOnce sync.Once
+}
+
+func (s *stallConn) Write(b []byte) (int, error) {
+	if s.stalled.Load() {
+		<-s.release
+
+		return 0, os.ErrDeadlineExceeded
+	}
+
+	return s.Conn.Write(b)
+}
+
+func (s *stallConn) SetWriteDeadline(t time.Time) error {
+	if s.stalled.Load() && !t.IsZero() {
+		s.deadlineOnce.Do(func() { close(s.deadlineHit) })
+	}
+
+	return s.Conn.SetWriteDeadline(t)
+}
+
+// A write stopped by its deadline stays a timeout when Close starts before it returns.
+func TestWriteDeadlineBeforeClose(t *testing.T) {
+	lim := test.TimeOut(5 * time.Second)
+	defer lim.Stop()
+
+	ca, cb := dpipe.Pipe()
+	stall := &stallConn{Conn: ca, deadlineHit: make(chan struct{}), release: make(chan struct{})}
+	client, server, err := pipeConn(stall, cb)
+	if !assert.NoError(t, err) {
+		return
+	}
+	defer func() { _ = server.Close() }()
+
+	stall.stalled.Store(true)
+	assert.NoError(t, client.SetWriteDeadline(time.Now().Add(20*time.Millisecond)))
+	writeErr := make(chan error, 1)
+	go func() {
+		_, werr := client.Write([]byte("x"))
+		writeErr <- werr
+	}()
+	<-stall.deadlineHit
+
+	closeErr := make(chan error, 1)
+	go func() { closeErr <- client.Close() }()
+	assert.Eventually(t, func() bool {
+		_, werr := client.Write(nil)
+
+		return errors.Is(werr, ErrConnClosed)
+	}, time.Second, time.Millisecond)
+	close(stall.release)
+
+	var netErr net.Error
+	werr := <-writeErr
+	assert.ErrorAs(t, werr, &netErr)
+	assert.True(t, netErr != nil && netErr.Timeout(), "write stopped by its deadline must time out, got %v", werr)
+	assert.NoError(t, <-closeErr)
 }
 
 func TestSequenceNumberOverflow(t *testing.T) {
