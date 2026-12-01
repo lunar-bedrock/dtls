@@ -168,14 +168,15 @@ func TestReadWriteDeadline(t *testing.T) {
 // stallConn blocks writes while stalled until release closes.
 type stallConn struct {
 	net.Conn
-	stalled      atomic.Bool
-	deadlineHit  chan struct{}
-	release      chan struct{}
-	deadlineOnce sync.Once
+	stalled   atomic.Bool
+	writing   chan struct{}
+	release   chan struct{}
+	writeOnce sync.Once
 }
 
 func (s *stallConn) Write(b []byte) (int, error) {
 	if s.stalled.Load() {
+		s.writeOnce.Do(func() { close(s.writing) })
 		<-s.release
 
 		return 0, os.ErrDeadlineExceeded
@@ -184,21 +185,13 @@ func (s *stallConn) Write(b []byte) (int, error) {
 	return s.Conn.Write(b)
 }
 
-func (s *stallConn) SetWriteDeadline(t time.Time) error {
-	if s.stalled.Load() && !t.IsZero() {
-		s.deadlineOnce.Do(func() { close(s.deadlineHit) })
-	}
-
-	return s.Conn.SetWriteDeadline(t)
-}
-
 // A write stopped by its deadline stays a timeout when Close starts before it returns.
 func TestWriteDeadlineBeforeClose(t *testing.T) {
 	lim := test.TimeOut(5 * time.Second)
 	defer lim.Stop()
 
 	ca, cb := dpipe.Pipe()
-	stall := &stallConn{Conn: ca, deadlineHit: make(chan struct{}), release: make(chan struct{})}
+	stall := &stallConn{Conn: ca, writing: make(chan struct{}), release: make(chan struct{})}
 	client, server, err := pipeConn(stall, cb)
 	if !assert.NoError(t, err) {
 		return
@@ -206,13 +199,14 @@ func TestWriteDeadlineBeforeClose(t *testing.T) {
 	defer func() { _ = server.Close() }()
 
 	stall.stalled.Store(true)
-	assert.NoError(t, client.SetWriteDeadline(time.Now().Add(20*time.Millisecond)))
 	writeErr := make(chan error, 1)
 	go func() {
 		_, werr := client.Write([]byte("x"))
 		writeErr <- werr
 	}()
-	<-stall.deadlineHit
+	<-stall.writing
+	// An expired deadline cancels the in-flight write before Close starts.
+	assert.NoError(t, client.SetWriteDeadline(time.Now()))
 
 	closeErr := make(chan error, 1)
 	go func() { closeErr <- client.Close() }()
