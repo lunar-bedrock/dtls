@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -77,6 +78,7 @@ type Conn struct {
 	handshakeMutex                 sync.Mutex
 	handshakeDone                  chan struct{}
 	writeLock                      sync.Mutex
+	writeBuf                       []byte // application data record being sent, guarded by writeLock
 
 	encryptedPackets []addrPkt
 
@@ -670,6 +672,10 @@ func (c *Conn) compactRawPackets(rawPackets [][]byte) [][]byte {
 	return combinedRawPackets
 }
 
+// aeadRecordOverhead is the most an AEAD cipher suite adds to a record: an 8-byte explicit
+// nonce and a 16-byte tag.
+const aeadRecordOverhead = 8 + 16
+
 func (c *Conn) processPacket(pkt *packet) ([]byte, error) { //nolint:cyclop
 	epoch := pkt.record.Header.Epoch
 	for len(c.state.localSequenceNumber) <= int(epoch) {
@@ -716,6 +722,19 @@ func (c *Conn) processPacket(pkt *packet) ([]byte, error) { //nolint:cyclop
 		}
 		pkt.record.Header = *cidHeader
 		rawPacket = append(rawPacket, rawInner...)
+	} else if appData, ok := pkt.record.Content.(*protocol.ApplicationData); ok {
+		// Build the record in the reused write buffer with room for an AEAD nonce and tag,
+		// so the cipher suite seals it in place. writePackets sends it before releasing writeLock.
+		h := &pkt.record.Header
+		h.ContentType = protocol.ContentTypeApplicationData
+		h.ContentLen = uint16(len(appData.Data)) //nolint:gosec // G115
+		header, err := h.Marshal()
+		if err != nil {
+			return nil, err
+		}
+		rawPacket = slices.Grow(c.writeBuf[:0], len(header)+len(appData.Data)+aeadRecordOverhead)
+		rawPacket = append(append(rawPacket, header...), appData.Data...)
+		c.writeBuf = rawPacket
 	} else {
 		var err error
 		rawPacket, err = pkt.record.Marshal()
