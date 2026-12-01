@@ -33,12 +33,12 @@ func TestEncryptInPlaceMatchesCopy(t *testing.T) {
 				Version:        protocol.Version1_2,
 				Epoch:          1,
 				SequenceNumber: uint64(size) + 7, //nolint:gosec
-				ContentLen:     uint16(size), //nolint:gosec
+				ContentLen:     uint16(size),     //nolint:gosec
 			}
 			headerRaw, err := hdr.Marshal()
 			require.NoError(t, err)
 			plain := bytes.Repeat([]byte{byte(size)}, size) //nolint:gosec
-			record := append(headerRaw, plain...) //nolint:gocritic
+			record := append(headerRaw, plain...)           //nolint:gocritic
 
 			want, err := suite.Encrypt(&recordlayer.RecordLayer{Header: hdr}, bytes.Clone(record))
 			require.NoError(t, err)
