@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 
 	"github.com/pion/dtls/v3/pkg/protocol"
@@ -95,11 +94,20 @@ func (a *aead) encrypt(pkt *recordlayer.RecordLayer, raw []byte) ([]byte, error)
 		additionalData = generateAEADAdditionalData(&pkt.Header, payloadLen)
 	}
 
-	// Move the payload behind the explicit nonce, then seal it where it lies.
-	r := slices.Grow(raw, 8+a.tagLength)[:len(raw)+8]
-	copy(r[headerSize+8:], r[headerSize:len(raw)])
+	finalSize := len(raw) + 8 + a.tagLength
+	payload := raw[headerSize:]
+	var r []byte
+	if cap(raw) >= finalSize {
+		// Move the payload behind the explicit nonce, then seal it where it lies.
+		r = raw[:headerSize+8]
+		payload = raw[headerSize+8 : len(raw)+8]
+		copy(payload, raw[headerSize:])
+	} else {
+		r = make([]byte, headerSize+8, finalSize)
+		copy(r, raw[:headerSize])
+	}
 	copy(r[headerSize:], nonce[4:])
-	r = a.localAEAD.Seal(r[:headerSize+8], nonce, r[headerSize+8:], additionalData)
+	r = a.localAEAD.Seal(r, nonce, payload, additionalData)
 
 	// Update recordLayer size to include explicit nonce
 	binary.BigEndian.PutUint16(r[headerSize-2:], uint16(len(r)-headerSize)) //nolint:gosec //G115

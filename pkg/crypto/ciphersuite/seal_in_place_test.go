@@ -40,8 +40,11 @@ func TestEncryptInPlaceMatchesCopy(t *testing.T) {
 			plain := bytes.Repeat([]byte{byte(size)}, size) //nolint:gosec
 			record := append(headerRaw, plain...)           //nolint:gocritic
 
-			want, err := suite.Encrypt(&recordlayer.RecordLayer{Header: hdr}, bytes.Clone(record))
+			exact := make([]byte, len(record))
+			copy(exact, record)
+			want, err := suite.Encrypt(&recordlayer.RecordLayer{Header: hdr}, exact)
 			require.NoError(t, err)
+			require.Equal(t, len(want), cap(want), "%s %d grew an exact-size buffer past the record", name, size)
 			roomy := append(make([]byte, 0, len(record)+64), record...)
 			got, err := suite.Encrypt(&recordlayer.RecordLayer{Header: hdr}, roomy)
 			require.NoError(t, err)
