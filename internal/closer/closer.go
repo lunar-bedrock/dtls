@@ -6,9 +6,11 @@ package closer
 
 import (
 	"context"
+	"time"
 )
 
-// Closer allows for each signaling a channel for shutdown.
+// Closer allows for each signaling a channel for shutdown. It is a context.Context, so
+// context.AfterFunc can watch it without a goroutine.
 type Closer struct {
 	ctx       context.Context //nolint:containedctx
 	closeFunc func()
@@ -47,4 +49,14 @@ func (c *Closer) Err() error {
 // Close sends a signal to trigger the ctx done channel.
 func (c *Closer) Close() {
 	c.closeFunc()
+}
+
+// Deadline returns the deadline of the underlying context.
+func (c *Closer) Deadline() (deadline time.Time, ok bool) {
+	return c.ctx.Deadline()
+}
+
+// Value returns the value of the underlying context.
+func (c *Closer) Value(key any) any {
+	return c.ctx.Value(key)
 }

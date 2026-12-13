@@ -561,6 +561,11 @@ func (c *Conn) writePackets(ctx context.Context, pkts []*packet) error {
 
 	for _, compactedRawPacket := range compactedRawPackets {
 		if _, err = c.nextConn.WriteToContext(ctx, compactedRawPacket, rAddr); err != nil {
+			// A passed write deadline cancels with context.DeadlineExceeded as the cause,
+			// and keeps reporting a timeout even if Close starts before the write returns.
+			if cause := context.Cause(ctx); errors.Is(err, context.Canceled) && cause != nil {
+				err = cause
+			}
 			if errors.Is(err, context.Canceled) && c.isConnectionClosed() {
 				return ErrConnClosed
 			}
@@ -630,66 +635,16 @@ func (c *Conn) cacheHandshakePacket(pkt *packet, dtlsHandshake *handshake.Handsh
 	)
 }
 
-type closeContext struct {
-	context.Context //nolint:containedctx
-	done            chan struct{}
-	errMu           sync.RWMutex
-	err             error
-	doneOnce        sync.Once
-}
-
-func (c *closeContext) Done() <-chan struct{} {
-	return c.done
-}
-
-func (c *closeContext) Err() error {
-	c.errMu.RLock()
-	err := c.err
-	c.errMu.RUnlock()
-	if err != nil {
-		return err
-	}
-
-	return context.Cause(c.Context)
-}
-
-func (c *closeContext) close(err error) {
-	c.doneOnce.Do(func() {
-		c.errMu.Lock()
-		c.err = err
-		c.errMu.Unlock()
-		close(c.done)
-	})
-}
-
+// contextWithClose derives a context that Close also cancels. It registers with both
+// standard contexts instead of starting a watcher goroutine per call.
 func (c *Conn) contextWithClose(ctx context.Context) (context.Context, context.CancelFunc) {
-	closeCtx := &closeContext{
-		Context: ctx,
-		done:    make(chan struct{}),
-	}
-	stop := make(chan struct{})
-	go func() {
-		select {
-		case <-c.closed.Done():
-			closeCtx.close(context.Canceled)
-		case <-ctx.Done():
-			err := context.Cause(ctx)
-			if err == nil {
-				err = context.DeadlineExceeded
-			}
-			closeCtx.close(err)
-		case <-stop:
-		}
-	}()
+	closeCtx, cancel := context.WithCancelCause(ctx)
+	stop := context.AfterFunc(c.closed, func() { cancel(context.Canceled) })
 
-	var stopOnce sync.Once
-	cancel := func() {
-		stopOnce.Do(func() {
-			close(stop)
-		})
+	return closeCtx, func() {
+		stop()
+		cancel(context.Canceled)
 	}
-
-	return closeCtx, cancel
 }
 
 func (c *Conn) compactRawPackets(rawPackets [][]byte) [][]byte {
