@@ -183,7 +183,7 @@ func flight4Generate(
 		serverHelloExtensions = append(serverHelloExtensions, &extension13.SelectedPSK{Identity: state.PSKIdentity})
 	}
 	offer := state.RemoteClientHelloSnapshots.Current()
-	srtpDecision, err := negotiation.NegotiateSRTP(offer, cfg.LocalSRTPProtectionProfiles, cfg.LocalSRTPMasterKeyIdentifier)
+	srtpDecision, err := negotiation.NegotiateSRTP(offer, dtlsflight.ServerSRTPProfiles(cfg, offer), cfg.LocalSRTPMasterKeyIdentifier)
 	if err != nil {
 		return nil, nil, err
 	}

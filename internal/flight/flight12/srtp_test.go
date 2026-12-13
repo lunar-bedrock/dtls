@@ -85,6 +85,30 @@ func TestFlight12ResumptionRequiresFinalSRTPOffer(t *testing.T) {
 	assert.Zero(t, state.SRTPProtectionProfile())
 }
 
+func TestFlight12ResumptionAllowsOmittedOptionalSRTP(t *testing.T) {
+	state := newSRTPServerState12()
+	state.LocalVerifyData = []byte{1}
+	recordCH12(t, &state.RemoteClientHelloSnapshots)
+	cfg := &dtlsconfig.HandshakeConfig{LocalSRTPProtectionProfiles: []extension.SRTPProtectionProfile{profile80}, OptionalSRTP: true}
+	packets, _, err := generateForTest(t, Flight4b, nil, state, dtlsflight.NewCache(), cfg)
+	require.NoError(t, err)
+	assert.Nil(t, serverHelloSRTPSelection12(t, packets))
+	assert.Zero(t, state.SRTPProtectionProfile())
+}
+
+func TestFlight12OptionalSRTPRejectsMalformedOffer(t *testing.T) {
+	state := newSRTPServerState12()
+	raw, err := (&handshake.Handshake{Message: &handshake.MessageClientHello{
+		Version: protocol.Version1_2, CompressionMethods: dtlsflight.DefaultCompressionMethods(),
+		Extensions: []extension.Value{extension.Raw{Type: extension.TypeUseSRTP}},
+	}}).Marshal()
+	require.NoError(t, err)
+	require.NoError(t, state.RemoteClientHelloSnapshots.RecordWire(raw))
+	cfg := &dtlsconfig.HandshakeConfig{LocalSRTPProtectionProfiles: []extension.SRTPProtectionProfile{profile80}, OptionalSRTP: true}
+	_, _, err = generateForTest(t, Flight4, nil, state, dtlsflight.NewCache(), cfg)
+	require.ErrorIs(t, err, dtlserrors.ErrInvalidClientHello)
+}
+
 func TestFlight12ClientValidatesFinalSRTPOfferBeforeCommit(t *testing.T) {
 	for _, test := range []struct {
 		name, mki string

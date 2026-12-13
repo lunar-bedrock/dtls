@@ -145,6 +145,7 @@ type HandshakeConfig struct {
 	LocalCertSignatureSchemes     []signaturehash.Algorithm
 	ExtendedMasterSecret          ExtendedMasterSecretType
 	LocalSRTPProtectionProfiles   []SRTPProtectionProfile
+	OptionalSRTP                  bool
 	LocalSRTPMasterKeyIdentifier  []byte
 	ServerName                    string
 	SupportedProtocols            []string

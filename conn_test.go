@@ -318,6 +318,50 @@ func sendClientHello(cookie []byte, ca net.Conn, sequenceNumber uint64, extensio
 	return nil
 }
 
+func TestOptionalSRTP(t *testing.T) {
+	cert, err := selfsign.GenerateSelfSigned()
+	require.NoError(t, err)
+	const profile = SRTP_AES128_CM_HMAC_SHA1_80
+	for _, version := range []protocol.Version{protocol.Version1_2, protocol.Version1_3} {
+		for _, tc := range []struct {
+			name             string
+			offer            SRTPProtectionProfile
+			optional, reject bool
+		}{
+			{"required", 0, false, true},
+			{"absent", 0, true, false},
+			{"match", profile, true, false},
+			{"mismatch", SRTP_AEAD_AES_128_GCM, true, true},
+		} {
+			t.Run(fmt.Sprintf("%x/%s", version, tc.name), func(t *testing.T) {
+				clientOpts := []ClientOption{WithMinVersion(version), WithMaxVersion(version), WithInsecureSkipVerify(true)}
+				serverOpts := []ServerOption{WithCertificates(cert), WithSRTPProtectionProfiles(profile)}
+				if tc.offer != 0 {
+					clientOpts = append(clientOpts, WithSRTPProtectionProfiles(tc.offer))
+				}
+				if tc.optional {
+					serverOpts = append(serverOpts, WithOptionalSRTP())
+				}
+				client, server := handshakePair(t, clientOpts, serverOpts)
+				require.NoError(t, client.configErr)
+				require.NoError(t, server.configErr)
+				if tc.reject {
+					require.ErrorIs(t, server.handshakeError, dtlserrors.ErrServerNoMatchingSRTPProfile)
+					require.Error(t, client.handshakeError)
+
+					return
+				}
+				for _, peer := range []handshakeResult{client, server} {
+					require.NoError(t, peer.handshakeError)
+					got, ok := peer.conn.SelectedSRTPProtectionProfile()
+					assert.Equal(t, tc.offer != 0, ok)
+					assert.Equal(t, tc.offer, got)
+				}
+			})
+		}
+	}
+}
+
 func TestECDHEPSKHandshake(t *testing.T) {
 	for _, id := range []cryptosuite.ID{
 		cryptosuite.TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA256,
