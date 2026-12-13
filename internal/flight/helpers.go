@@ -31,6 +31,15 @@ func FindMatchingSRTPProfile(a, b []dtlsconfig.SRTPProtectionProfile) (dtlsconfi
 	return 0, false
 }
 
+// ServerSRTPProfiles returns the profiles to use for negotiation and ServerHello validation.
+func ServerSRTPProfiles(cfg *dtlsconfig.HandshakeConfig, offer negotiation.ClientHelloSnapshot) []dtlsconfig.SRTPProtectionProfile {
+	if cfg.OptionalSRTP && !offer.Offered(extension.TypeUseSRTP) {
+		return nil
+	}
+
+	return cfg.LocalSRTPProtectionProfiles
+}
+
 // CommitSRTP publishes a validated SRTP decision.
 func CommitSRTP(state *dtlsstate.Common, decision negotiation.SRTPDecision) {
 	if decision.ProtectionProfile != 0 {

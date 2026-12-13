@@ -60,7 +60,7 @@ func flight4bParse(_ context.Context, _ dtlsflight.Conn, state *dtlsstate.State1
 
 func flight4bGenerate(_ dtlsflight.Conn, state *dtlsstate.State12, cache *dtlsflight.Cache, cfg *dtlsconfig.HandshakeConfig) ([]*dtlsflight.Outbound, *alert.Alert, error) {
 	offer := state.RemoteClientHelloSnapshots.Current()
-	srtpSelection, err := negotiation.NegotiateSRTP(offer, cfg.LocalSRTPProtectionProfiles, cfg.LocalSRTPMasterKeyIdentifier)
+	srtpSelection, err := negotiation.NegotiateSRTP(offer, dtlsflight.ServerSRTPProfiles(cfg, offer), cfg.LocalSRTPMasterKeyIdentifier)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -108,7 +108,7 @@ func generateResumedServerFlight(state *dtlsstate.State12, cache *dtlsflight.Cac
 	if err = dtlsflight.ValidateHookedConnectionIDLength(serverHelloMessage.Extensions, cfg, cfg.ServerHelloMessageHook != nil); err != nil {
 		return nil, &alert.Alert{Level: alert.Fatal, Description: alert.InternalError}, err
 	}
-	if err = validateServerSRTP(offer, serverHelloMessage.Extensions, cfg.LocalSRTPProtectionProfiles, srtpSelection); err != nil {
+	if err = validateServerSRTP(offer, serverHelloMessage.Extensions, dtlsflight.ServerSRTPProfiles(cfg, offer), srtpSelection); err != nil {
 		return nil, nil, err
 	}
 	decision := negotiation.DecideConnectionID(offer, serverHelloMessage.Extensions)

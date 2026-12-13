@@ -290,7 +290,7 @@ func clientPreMasterSecret(state *dtlsstate.State12, cfg *dtlsconfig.HandshakeCo
 
 func flight4Generate(_ dtlsflight.Conn, state *dtlsstate.State12, _ *dtlsflight.Cache, cfg *dtlsconfig.HandshakeConfig) ([]*dtlsflight.Outbound, *alert.Alert, error) {
 	offer := state.RemoteClientHelloSnapshots.Current()
-	srtpSelection, err := negotiation.NegotiateSRTP(offer, cfg.LocalSRTPProtectionProfiles, cfg.LocalSRTPMasterKeyIdentifier)
+	srtpSelection, err := negotiation.NegotiateSRTP(offer, dtlsflight.ServerSRTPProfiles(cfg, offer), cfg.LocalSRTPMasterKeyIdentifier)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -407,7 +407,7 @@ func generateServerHello(state *dtlsstate.State12, cfg *dtlsconfig.HandshakeConf
 	if err = dtlsflight.ValidateHookedConnectionIDLength(serverHello.Extensions, cfg, cfg.ServerHelloMessageHook != nil); err != nil {
 		return nil, &alert.Alert{Level: alert.Fatal, Description: alert.InternalError}, err
 	}
-	if err = validateServerSRTP(offer, serverHello.Extensions, cfg.LocalSRTPProtectionProfiles, srtpSelection); err != nil {
+	if err = validateServerSRTP(offer, serverHello.Extensions, dtlsflight.ServerSRTPProfiles(cfg, offer), srtpSelection); err != nil {
 		return nil, nil, err
 	}
 

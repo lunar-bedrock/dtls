@@ -63,6 +63,7 @@ type dtlsConfig struct {
 	SignatureSchemes              []tls.SignatureScheme
 	CertificateSignatureSchemes   []tls.SignatureScheme
 	SRTPProtectionProfiles        []SRTPProtectionProfile
+	OptionalSRTP                  bool
 	SRTPMasterKeyIdentifier       []byte
 	ClientAuth                    ClientAuthType
 	ExtendedMasterSecret          ExtendedMasterSecretType
@@ -595,6 +596,11 @@ type serverOnlyOption func(*dtlsConfig) error
 
 func (o serverOnlyOption) applyServer(c *dtlsConfig) error { return o(c) }
 
+// WithOptionalSRTP lets a client omit use_srtp. An offer must still match a configured profile.
+func WithOptionalSRTP() ServerOption {
+	return serverOnlyOption(valueOption(func(c *dtlsConfig) *bool { return &c.OptionalSRTP }, true))
+}
+
 // WithClientAuth sets the client authentication policy.
 // Returns an error if the type is invalid.
 // This option is only applicable to servers.
@@ -888,6 +894,7 @@ func newHandshakeConfig(config *dtlsConfig, configValues connConfigValues, resum
 		LocalCertSignatureSchemes:     configValues.certificateSignatureSchemes,
 		ExtendedMasterSecret:          dtlsconfig.ExtendedMasterSecretType(config.ExtendedMasterSecret),
 		LocalSRTPProtectionProfiles:   config.SRTPProtectionProfiles,
+		OptionalSRTP:                  config.OptionalSRTP,
 		LocalSRTPMasterKeyIdentifier:  config.SRTPMasterKeyIdentifier,
 		ServerName:                    configValues.serverName,
 		SupportedProtocols:            config.SupportedProtocols,
